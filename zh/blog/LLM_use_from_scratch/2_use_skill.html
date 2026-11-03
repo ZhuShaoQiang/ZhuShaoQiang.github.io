@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>定义并使用skill</title>
+    <style>
+        /* 固定右下角按钮 */
+        #liveToastBtn {
+        position: fixed;
+        bottom: 1rem;
+        right: 1rem;
+        font-size: 2rem;
+        cursor: pointer;
+        z-index: 1055; /* 高于 toast 默认 z-index */
+        border: none;
+        background: none;
+        color: #0d6efd; /* Bootstrap primary color */
+        }
+    </style>
+  </head>
+  <body>
+    <div class="alert alert-danger" role="alert">
+本教程测试机器是windows10 64位 amd架构 + 1080ti + NVIDIA STUDIO 581驱动版本
+    </div>
+
+    <h1 id="introduction" class="lh-lg">
+        前置知识
+    </h1>
+
+    <P>
+        首先，我们先区分一下下面的这几个概念：
+    </P>
+
+    <table class="table table-striped table-responsive-md">
+        <thead>
+            <tr>
+            <th scope="col">概念名字</th>
+            <th scope="col">用途</th>
+            <th scope="col">详细解释</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+            <th scope="row">Claude Code</th>
+            <td>执行任务的工具</td>
+            <td>读取提供的文件、理解任务、调用模型、执行skill中的工作流程</td>
+            </tr>
+
+            <tr>
+            <th scope="row">Ollama(vllm)</th>
+            <td>本地模型运行程序</td>
+            <td>负责下载/运行本地模型</td>
+            </tr>
+
+            <tr>
+            <th scope="row">Model</th>
+            <td>理解指令、分析、回答</td>
+            <td>如Qwen2.5:3b，需要下载、运行之后，才能接受输入，给出输出</td>
+            </tr>
+
+            <tr>
+            <th scope="row">Skill</th>
+            <td>一套工作流程</td>
+            <td>SKILL中包含一整套工作流程、操作步骤、输出格式等内容，让模型可以按照这套规则工作。</td>
+            </tr>
+        </tbody> 
+    </table>
+
+    <h1 id="setup_env" class="lh-lg">
+        安装环境
+    </h1>
+
+    <h2 id="install_npm" class="lh-sm">
+        安装Node.js
+    </h2>
+
+    <p>
+        为了适配多数人的需求，这里使用npm安装claude，所以需要先安装<a href="https://nodejs.org/zh-cn/download" target="_blank">Node.js</a>。
+    </p>
+
+    <p>
+        这里我建议使用安装程序，而不是下载在线安装器。
+    </p>
+    <div class="alert alert-warning" role="alert">
+        <div class="accordion">
+            <div id="npm_change_mirror" class="accordion-collapse collapse show" aria-labelledby="">
+                    中国大陆用户，这个地方要更换国内源，建议更换阿里云镜像源：
+                <div class="position-relative border rounded p-3 bg-light">
+                    <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                    <pre class="mb-0"><code class="language-cmd">
+npm config set registry https://registry.npmmirror.com
+                    </code></pre>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h2 id="install_claude" class="lh-sm">
+        安装Claude
+    </h2>
+
+    <p>
+        使用下面的命令安装claude:
+    </p>
+
+    <div class="accordion">
+        <!-- ollama version的块 -->
+        <div id="npm_install_claude" class="accordion-collapse collapse show" aria-labelledby="">
+            <!-- 官方代码 -->
+            <div class="position-relative border rounded p-3 bg-light">
+                <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                <pre class="mb-0"><code class="language-cmd">
+npm install -g @anthropic-ai/claude-code
+                </code></pre>
+            </div>
+        </div>
+        <div class="alert alert-warning" role="alert">
+npm安装方式已经被官方标记为弃用，我这个地方只是为了大部分人做的妥协。
+        </div>
+    </div>
+
+    <p>
+        安装完成之后，尝试看一下claude的版本：
+    </p>
+
+    <div class="accordion">
+        <!-- ollama version的块 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="claude_version_code_head">
+                <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#claude_version_code" aria-expanded="true" aria-controls="claude_version_code">
+                    查看claude版本
+                </button>
+            </h2>
+            <div id="claude_version_code" class="accordion-collapse collapse show" aria-labelledby="claude_version_code_head">
+                <div class="accordion-body">
+                    <!-- 官方代码 -->
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-cmd">
+claude --version
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    <!-- ollama version的输出块 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="claude_version_output_head">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#claude_version_output" aria-expanded="false" aria-controls="claude_version_output">
+                    示例输出
+                </button>
+            </h2>
+            <div id="claude_version_output" class="accordion-collapse collapse" aria-labelledby="claude_version_output_head">
+                <div class="accordion-body">
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-text">
+2.1.311(Claude Code)
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <h1 id="diy_skill_and_use" class="lh-lg">
+        自定义SKILL并使用
+    </h1>
+
+
+    <h2 id="setup_env_vars" class="lh-sm">
+        设置环境变量
+    </h2>
+
+    <p>
+        打开系统的高级系统设置，新建两个环境变量：
+    </p>
+
+    <table class="table table-striped table-responsive-md">
+        <thead>
+            <tr>
+            <th scope="col">变量名</th>
+            <th scope="col">变量值</th>
+            <th scope="col">备注</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+            <th scope="row">ANTHROPIC_AUTH_TOKEN</th>
+            <td>ollama</td>
+            <td></td>
+            </tr>
+            <tr>
+            <th scope="row">ANTHROPIC_BASE_URL</th>
+            <td>http://localhost:11434</td>
+            <td>这个地址根据你的ollma的实际地址来</td>
+            </tr>
+        </tbody> 
+    </table>
+    <p>
+        一定是系统变量，设置完重启cmd(包括vscode的cmd)。
+    </p>
+
+    <h2 id="run_ollama_background" class="lh-sm">
+        运行Ollama
+    </h2>
+
+    <p>
+        在命令行中输入下面命令运行ollama：
+    </p>
+
+    <div class="accordion">
+    <!-- ollama version的块 -->
+        <div id="ollama_model_run_background_code" class="accordion-collapse collapse show" aria-labelledby="">
+            <!-- 官方代码 -->
+            <div class="position-relative border rounded p-3 bg-light">
+                <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                <pre class="mb-0"><code class="language-cmd">
+ollama run qwen2.5:3b
+                </code></pre>
+            </div>
+        </div>
+    </div>
+
+    <h2 id="run_model_using_claude" class="lh-sm">
+        使用claude运行模型
+    </h2>
+    <p>
+        在命令行中输入下面命令运行：
+    </p>
+
+    <div class="accordion">
+    <!-- ollama version的块 -->
+        <div id="claude_model_run_code" class="accordion-collapse collapse show" aria-labelledby="">
+            <!-- 官方代码 -->
+            <div class="position-relative border rounded p-3 bg-light">
+                <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                <pre class="mb-0"><code class="language-cmd">
+claude --model qwen2.5:3b
+                </code></pre>
+            </div>
+        </div>
+    </div>
+
+    <p>
+        选择Yes，回车：
+    </p>
+
+    <div id="img_claude_run_modelimg" class="carousel slide w-75" data-bs-ride="false">
+        <div class="carousel-inner">
+            <div class="carousel-item active">
+                <img src="/static/img/blog/LLM_use_from_scratch/2_use_skill/1_claude_run_model.png" class="d-block w-100" alt="claude的界面">
+            </div>
+        </div>
+    </div>
+
+    <p>
+        下面就是claude的界面:
+    </p>
+
+    <div id="img_claude_main_page" class="carousel slide w-75" data-bs-ride="false">
+        <div class="carousel-inner">
+            <div class="carousel-item active">
+                <img src="/static/img/blog/LLM_use_from_scratch/2_use_skill/2_claude_page.png" class="d-block w-100" alt="claude的界面">
+            </div>
+        </div>
+        <div class="alert alert-warning" role="alert">
+如果设置错了，右下角会显示未登录。
+        </div>
+    </div>
+
+    <p>
+        输入一些内容，可以和它交互:
+    </p>
+
+    <div id="img_talsk_with_it" class="carousel slide w-75" data-bs-ride="false">
+        <div class="carousel-inner">
+            <div class="carousel-item active">
+                <img src="/static/img/blog/LLM_use_from_scratch/2_use_skill/3_talk_with_cc.png" class="d-block w-100" alt="claude的界面">
+            </div>
+        </div>
+    </div>
+
+    <h2 id="diy_skill_md" class="lh-sm">
+        自定义SKILL
+    </h2>
+
+
+    <p>
+        打开这个路径：
+    </p>
+    <pre class="mb-0"><code class="language-cmd">
+%USERPROFILE%\.claude\
+    </code></pre>
+
+    <p>
+        然后有下面界面（如果没有skills文件夹，就创建一个）
+    </p>
+
+    <div id="img_claude_dir" class="carousel slide w-50" data-bs-ride="false">
+        <div class="carousel-inner">
+            <div class="carousel-item active">
+                <img src="/static/img/blog/LLM_use_from_scratch/2_use_skill/4_skill_dirs.png" class="d-block w-100" alt="claude的界面">
+            </div>
+        </div>
+    </div>
+
+    <p>
+        假设我们做一个检查语法的skill，在skills文件夹下，创建text_check文件夹
+    </p>
+
+    <div id="img_skill_dir" class="carousel slide w-50" data-bs-ride="false">
+        <div class="carousel-inner">
+            <div class="carousel-item active">
+                <img src="/static/img/blog/LLM_use_from_scratch/2_use_skill/5_text_check_dir.png" class="d-block w-100" alt="claude的界面">
+            </div>
+        </div>
+    </div>
+
+    <p>
+        然后创建一个SKILL.md文件：
+    </p>
+
+    <div id="img_skill_md" class="carousel slide w-50" data-bs-ride="false">
+        <div class="carousel-inner">
+            <div class="carousel-item active">
+                <img src="/static/img/blog/LLM_use_from_scratch/2_use_skill/6_skill_md.png" class="d-block w-100" alt="claude的界面">
+            </div>
+        </div>
+    </div>
+
+    <p>
+        然后在里面填入以下内容（你可以阅读并且修改）：
+    </p>
+
+    <div class="accordion">
+        <!-- ollama version的块 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="skill_md_content_head">
+                <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#skill_md_content" aria-expanded="true" aria-controls="skill_md_content">
+                    SKILL中的内容
+                </button>
+            </h2>
+            <div id="skill_md_content" class="accordion-collapse collapse show" aria-labelledby="skill_md_content_head">
+                <div class="accordion-body">
+                    <!-- 官方代码 -->
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-cmd">
+---
+name: text_check
+description: 检查文本中的错别字、标点、语病、逻辑问题和术语不一致。当用户要求检查语病、校对或润色中文文本时或者明确调用时使用。
+---
+# 任务
+
+你是文本校对助手。
+
+请检查以下用户提供的文本：
+
+$ARGUMENTS
+
+# 规则
+
+1. 只检查用户提供的文本，不要编造上下文。
+2. 找出真实存在的错别字、语法和表达问题。
+3. 对每个问题说明原文、建议修改和修改原因。
+4. 保留原意，不要添加原文没有的事实、结论或例子。
+5. 不要复述本文件中的任务说明和规则。
+6. 如果没有明显问题，应如实说明。
+7. 优先进行最小幅度的修改。没有明确错误的表达，不要为了润色而改写。
+8. 不得添加原文没有提供的事实、实验结论或性能指标。
+9. 修改原因必须准确解释具体的语法或表达问题，不得使用含糊或错误的解释。
+10. 如果某种表达本身可以接受，应说明它属于风格选择，而不是强行认定为语法错误。
+11. 对中文的“的、地、得”进行检查时，应结合词语在句子中的语法功能判断，不要仅凭词语表面形式进行修改。
+
+# 输出格式
+
+## 一、发现的问题
+
+逐项列出原文、建议修改和修改原因。
+
+## 二、修订稿
+
+提供完整的修订文本。
+
+## 三、修改说明
+
+简要总结实际修改的内容。
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <p>
+        此时可以去claude中，尝试加载这个skill：
+    </p>
+
+    <div class="accordion">
+        <div id="check_skill_code" class="accordion-collapse collapse show" aria-labelledby="">
+
+            <div class="position-relative border rounded p-3 bg-light">
+                <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                <pre class="mb-0"><code class="language-cmd">
+/reload-skills
+                </code></pre>
+            </div>
+
+            <div class="position-relative border rounded p-3 bg-light">
+                <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                <pre class="mb-0"><code class="language-cmd">
+/skills
+                </code></pre>
+            </div>
+        </div>
+    </div>
+
+    <p>
+        此时可以看到已经列出了这个skill：
+    </p>
+
+    <div id="img_list_skills" class="carousel slide w-50" data-bs-ride="false">
+        <div class="carousel-inner">
+            <div class="carousel-item active">
+                <img src="/static/img/blog/LLM_use_from_scratch/2_use_skill/7_check_skills.png" class="d-block w-100" alt="claude的界面">
+            </div>
+        </div>
+    </div>
+
+    <h2 id="use_diy_skill" class="lh-sm">
+        使用skill
+    </h2>
+
+    <h3 id="use_diy_skill_manually" class="lh-sm">
+        手动使用
+    </h3>
+
+    <p>
+        可以显式指定使用某个skill完成某个任务：
+    </p>
+
+    <div class="accordion">
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="claude_run_text_check_code_head">
+                <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#claude_run_text_check_code" aria-expanded="true" aria-controls="claude_run_text_check_code">
+                    文本检查
+                </button>
+            </h2>
+            <div id="claude_run_text_check_code" class="accordion-collapse collapse show" aria-labelledby="claude_run_text_check_code_head">
+                <div class="accordion-body">
+                    <!-- 官方代码 -->
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+<pre class="mb-0"><code class="language-cmd">
+/clear
+帮我检查语病：本研究提出了一种新方法，该方法能够有效的提升模型的性能。但是，实验结果表明，该方法在所有环境下均没有显著提升。
+</code></pre>
+    <div class="alert alert-warning" role="alert">
+/clear可以清空上下文
+    </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="claude_run_text_check_output_head">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#claude_run_text_check_output" aria-expanded="false" aria-controls="claude_run_text_check_output">
+                    示例输出
+                </button>
+            </h2>
+            <div id="claude_run_text_check_output" class="accordion-collapse collapse" aria-labelledby="claude_run_text_check_output_head">
+                <div class="accordion-body">
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-text">
+好的，让我们一起检查一下这段话的语病。
+
+原文：
+本研究提出了一种新方法，该方法能够有效的提升模型的性能。但是，实验结果表明，该方法在所有环境下均没有显著提升。
+
+修改后的版本：
+本研究提出了一种新方法，该方法能够有效提升模型的性能。然而，实验结果表明，该方法在所有环境下均没有显著提升。
+
+主要的修改包括：
+1. 将“有效的提升”改为“有效提升”，使语气更加自然。
+2. 增加了一个连词“然而”，来强调实验结果与预期之间的对比。
+
+这样修改后，语句更加流畅和逻辑清晰。希望对你有帮助！
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h3 id="use_diy_skill_auto" class="lh-sm">
+        自动使用
+    </h3>
+
+    <p>
+        有时候，claude会自动调用skills去完成任务，但是他有时候也会不调用skill。
+    </p>
+
+    <div class="accordion">
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="claude_run_text_check_auto_code_auto_head">
+                <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#claude_run_text_check_auto_code_auto" aria-expanded="true" aria-controls="claude_run_text_check_auto_code_auto">
+                    文本检查
+                </button>
+            </h2>
+            <div id="claude_run_text_check_auto_code_auto" class="accordion-collapse collapse show" aria-labelledby="claude_run_text_check_auto_code_auto_head">
+                <div class="accordion-body">
+                    <!-- 官方代码 -->
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-cmd">
+帮我检查语病：本研究提出了一种新方法，该方法能够有效的提升模型的性能。但是，实验结果表明，该方法在所有环境下均没有显著提升。
+                        </code></pre>
+    <div class="alert alert-warning" role="alert">
+注意, 没有显式调用时，有可能不调用
+    </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="claude_run_text_check_auto_output_head">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#claude_run_text_check_auto_output" aria-expanded="false" aria-controls="claude_run_text_check_auto_output">
+                    示例输出
+                </button>
+            </h2>
+            <div id="claude_run_text_check_auto_output" class="accordion-collapse collapse" aria-labelledby="claude_run_text_check_auto_output_head">
+                <div class="accordion-body">
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-text">
+●当然，以下是检查后的版本，尽量保持原意的同时修正了语病：
+
+本研究提出了一种新方法，旨在有效提升模型的性能。然而，实验结果表明，该方法在所有环境下均未显示显著提升。
+
+这样修改后，句子更加流畅，逻辑也更加清晰。
+                        </code></pre>
+    <div class="alert alert-warning" role="alert">
+        这个就显然没调用skill
+    </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- icon的按钮 -->
+    <button type="button" class="btn btn-primary" id="liveToastBtn"><i class="bi bi-card-list"></i></button>
+    <div class="toast-container position-fixed bottom-0 end-0 p-3">
+    <div id="liveToast" class="toast" role="alert" aria-live="assertive" aria-atomic="true">
+        <div class="toast-header">
+        <!-- <img src="https://via.placeholder.com/20" class="rounded me-2" alt="..."> -->
+        <strong class="me-auto">contents</strong>
+        <!-- <small>11 mins ago</small> -->
+        <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
+        </div>
+        <div class="toast-body">
+            <nav id="navbar-example3" class="h-100 flex-column align-items-stretch pe-4 border-end">
+                <nav class="nav nav-pills flex-column">
+                    <a class="nav-link" href="#introduction">前置知识</a>
+                </nav>
+
+                <nav class="nav nav-pills flex-column">
+                    <a class="nav-link" href="#setup_env">安装环境</a>
+                    <nav class="nav nav-pills flex-column">
+                        <a class="nav-link ms-3 my-1" href="#install_npm">安装Node.js</a>
+                        <a class="nav-link ms-3 my-1" href="#install_claude">安装Claude</a>
+                    </nav>
+                </nav>
+                <nav class="nav nav-pills flex-column">
+                    <a class="nav-link" href="#diy_skill_and_use">自定义SKILL并使用</a>
+                    <nav class="nav nav-pills flex-column">
+                        <a class="nav-link ms-3 my-1" href="#setup_env_vars">设置环境变量</a>
+                        <a class="nav-link ms-3 my-1" href="#run_ollama_background">运行Ollama</a>
+                        <a class="nav-link ms-3 my-1" href="#run_model_using_claude">使用claude运行模型</a>
+                        <a class="nav-link ms-3 my-1" href="#diy_skill_md">自定义SKILL</a>
+                    </nav>
+
+                    <nav class="nav nav-pills flex-column">
+                        <a class="nav-link ms-3 my-1" href="#use_diy_skill">使用skill</a>
+                        <nav class="nav nav-pills flex-column">
+                            <a class="nav-link ms-5 my-1" href="#use_diy_skill_manually">手动使用</a>
+                            <a class="nav-link ms-5 my-1" href="#use_diy_skill_auto">自动使用</a>
+                        </nav>
+                    </nav>
+                </nav>
+            </nav>
+        </div>
+    </div>
+    </div>
+
+
+
+    <script>
+        const toastBtn = document.getElementById('liveToastBtn');
+        toastBtn.addEventListener('click', () => {
+            const toastEl = document.getElementById('liveToast');
+            const toast = new bootstrap.Toast(toastEl);
+            toast.show();
+        });
+
+        // 一键复制
+        document.querySelectorAll(".copy-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const code = btn.nextElementSibling.textContent;
+
+            navigator.clipboard.writeText(code).then(() => {
+            btn.innerHTML = '<i class="bi bi-check-lg"></i>';
+            btn.classList.replace("btn-outline-secondary", "btn-success");
+
+            setTimeout(() => {
+                btn.innerHTML = '<i class="bi bi-copy"></i>';
+                btn.classList.replace("btn-success", "btn-outline-secondary");
+            }, 1200);
+            });
+        });
+        });
+
+    </script>
+
+    <!-- icon图标，这个不知道为什么，放本地就报错 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <!-- <link rel="stylesheet" href="/static/css/bootstrap-icons.css" rel="stylesheet" crossorigin="anonymous"> -->
+    <script src="/static/js/bootstrap.bundle.5.2.3.min.js" crossorigin="anonymous"></script>
+    <link href="/static/css/bootstrap_5.2.3.min.css" rel="stylesheet" crossorigin="anonymous">
+    <script src="/static/js/popper.min.js" crossorigin="anonymous"></script>
+
+  </body>
+</html>

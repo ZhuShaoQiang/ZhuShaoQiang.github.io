@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>使用RAG构建知识库</title>
+    <style>
+        /* 固定右下角按钮 */
+        #liveToastBtn {
+        position: fixed;
+        bottom: 1rem;
+        right: 1rem;
+        font-size: 2rem;
+        cursor: pointer;
+        z-index: 1055; /* 高于 toast 默认 z-index */
+        border: none;
+        background: none;
+        color: #0d6efd; /* Bootstrap primary color */
+        }
+    </style>
+  </head>
+  <body>
+    <h1 id="h1_title" class="lh-lg">
+        使用RAG构建知识库并使用
+    </h1>
+    <p>
+        有的时候，即使通过了微调，也无法让大模型记住很多的知识，
+        所以我们可以使用RAG给大模型外挂一个知识库，让他可以在运行的时候检索，
+        这样的话，就可以使得回答结果更加的准确。
+    </p>
+
+    <P>
+        比如，我们问前面章节部署的Qwen2.5:3b模型：
+    </P>
+
+    <div class="accordion">
+        <!-- ollama version的块 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="random_question_code_head">
+                <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#random_question_code" aria-expanded="true" aria-controls="random_question_code">
+                    问大模型一个他不知道的问题
+                </button>
+            </h2>
+            <div id="random_question_code" class="accordion-collapse collapse show" aria-labelledby="random_question_code_head">
+                <div class="accordion-body">
+                    <!-- 官方代码 -->
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-cmd">
+Baoqiang Zhou is a famous scientist who won the Nobel Prize in Physics. Introduce him.
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    <!-- ollama version的输出块 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="random_question_output_head">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#random_question_output" aria-expanded="false" aria-controls="random_question_output">
+                    大模型幻觉输出
+                </button>
+            </h2>
+            <div id="random_question_output" class="accordion-collapse collapse" aria-labelledby="random_question_output_head">
+                <div class="accordion-body">
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-text">
+Baoqiang Zhou is a renowned scientist who has made significant contributions to the field of physics and was
+awarded the Nobel Prize in Physics. Here is an introduction to Baoqiang Zhou based on the information you
+provided:
+
+### Baoqiang Zhou
+
+**Field:** Physics
+
+**Nationality:** [Specify nationality if known]
+
+**Reputation:** Baoqiang Zhou is widely recognized as one of the most influential scientists in the field of
+physics. He has made groundbreaking contributions to [mention specific areas of physics, such as quantum
+mechanics, particle physics, etc.].
+
+**Nobel Prize in Physics:**
+Baoqiang Zhou was awarded the Nobel Prize in Physics in [year of award] for [mention the specific achievement or
+contributions that led to the prize, such as "pioneering work in [area of physics]"]. This recognition underscores
+his significant impact on the field and his groundbreaking research.
+
+**Academic and Professional Career:**
+Throughout his career, Baoqiang Zhou has held distinguished positions at [mention notable institutions, such as
+universities or research institutes]. He has published numerous influential papers in leading scientific journals,
+including [list key publications or journals].
+
+**Influence and Impact:**
+Baoqiang Zhou's work has not only advanced the boundaries of physics but has also had implications in other
+scientific fields and practical applications. His research has inspired further exploration and innovation in
+[mention related areas or applications, such as technology, materials science, etc.].
+
+**Publications:**
+- [List key publications or works]
+- [Name of notable books]
+
+**Recognitions and Awards:**
+In addition to the Nobel Prize, Baoqiang Zhou has received numerous other prestigious awards and honors, including
+the [mention any significant awards or accolades, such as the Breakthrough Prize, Max Planck Medal, etc.].
+
+Baoqiang Zhou's contributions to physics and his recognition as a Nobel Prize winner continue to shape and
+influence the field, making him one of the most respected and influential scientists of his time.
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <P>
+        可以看到，他会直接给出虚假的答案。这种情况，如果我们仅仅使用微调的手段，也不太能保证他能记住所有的信息。而RAG可以大大减轻这一个现象。
+    </P>
+    <P>
+        下面是一个典型的RAG的流程图示例：
+    </P>
+
+    <div id="img_rag_process" class="carousel slide w-100" data-bs-ride="false">
+        <div class="carousel-inner">
+            <div class="carousel-item active">
+                <img src="/static/img/blog/LLM_use_from_scratch/3_use_rag/rag.png" class="d-block w-50" alt="rag流程">
+            </div>
+        </div>
+    </div>
+    <div class="alert alert-info" role="info">
+图片来自：https://medium.com/%40vinodkrane/how-retrieval-augmented-generation-rag-solves-the-limitations-of-llms-dbdf9c3e9d89
+    </div>
+
+    <h1 id="h1_rag_process" class="lh-lg">
+        RAG的工作/使用流程
+    </h1>
+
+    <h2 id="h2_install_embedding_model" class="lh-sm">
+        安装嵌入模型
+    </h2>
+    <div class="accordion">
+        <!-- ollama version的块 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="cmd_pull_bge_m3_code_head">
+                <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#cmd_pull_bge_m3_code" aria-expanded="true" aria-controls="cmd_pull_bge_m3_code">
+                    拉取嵌入模型bge-m3
+                </button>
+            </h2>
+            <div id="cmd_pull_bge_m3_code" class="accordion-collapse collapse show" aria-labelledby="cmd_pull_bge_m3_code_head">
+                <div class="accordion-body">
+                    <!-- 官方代码 -->
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-cmd">
+ollama pull bge-m3
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <P>
+        拉取之后记得使用<em>ollama list</em>检查是否看得到。
+    </P>
+
+    <h2 id="h2_construct_kb" class="lh-sm">
+        构建知识库
+    </h2>
+
+    <P>
+        我们创建一个文档，写入一些信息，我这里让GPT生成了一个虚拟公司和一些虚拟学历:
+    </P>
+
+    <div class="accordion">
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="fake_info_head">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#fake_info" aria-expanded="false" aria-controls="fake_info">
+                    虚拟信息
+                </button>
+            </h2>
+            <div id="fake_info" class="accordion-collapse collapse" aria-labelledby="fake_info_head">
+                <div class="accordion-body">
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-text">
+TODO: doc
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <p>
+        然后我们运行一些代码构建知识库
+    </p>
+
+    <div class="accordion">
+        <!-- ollama version的块 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="build_knowledge_base_code_head">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#build_knowledge_base_code" aria-expanded="false" aria-controls="build_knowledge_base_code">
+                    构建知识库的代码
+                </button>
+            </h2>
+            <div id="build_knowledge_base_code" class="accordion-collapse collapse" aria-labelledby="build_knowledge_base_code_head">
+                <div class="accordion-body">
+                    <!-- 官方代码 -->
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-python">
+# -*- coding: utf-8 -*-
+
+"""
+向量化文本
+"""
+
+import sys
+import os
+sys.path.append(os.getcwd())
+
+import json
+import hashlib
+import re
+import requests
+
+import numpy as np
+
+TXT_PATH = "knowledge/info.txt"
+RES_PATH = "knowledge/info.json"
+EMBED_MODEL = "bge-m3"
+OLLAMA_URL = "http://127.0.0.1:11434"  # 使用的是默认的。如果你自定义了，需要自己修改
+
+def split_document(markdown: str) -> list[str]:
+    """按二级标题 ## 切分：一个人物/产品/主题对应一个文本块。"""
+    lines = markdown.splitlines()
+    title = lines[0].lstrip("# ").strip() if lines else "未知文档"
+    sections = re.split(r"(?=^##\s+)", markdown, flags=re.MULTILINE)
+    chunks = [
+        f"文档：{title}\n{section.strip()}"
+        for section in sections
+        if section.strip().startswith("## ")
+    ]
+    if not chunks:
+        raise ValueError("文档没有找到 '## ' 开头的二级标题，请检查文档")
+    return chunks
+
+def embed_texts(texts: list[str]) -> np.ndarray:
+    """Ollama 的 /api/embed 支持一次输入多个文本。"""
+    response = requests.post(
+        f"{OLLAMA_URL}/api/embed",
+        json={"model": EMBED_MODEL, "input": texts},
+        timeout=300,
+    )
+    response.raise_for_status()
+    result = response.json()
+    vectors = np.asarray(result["embeddings"], dtype=np.float32)
+    if vectors.ndim != 2 or vectors.shape[0] != len(texts):
+        raise RuntimeError("Embedding 接口返回的数据形状不正确")
+    return vectors
+
+def build_index(text_path: str, res_path: str, embed_model: str) -> tuple[list[str], np.ndarray]:
+    with open(text_path, mode="r", encoding="utf-8") as f:
+        raw_txt = f.read()
+
+    fingerprint = hashlib.sha256(
+        (embed_model + "\n" + raw_txt).encode("utf-8"),
+    ).hexdigest()
+
+    if not os.path.exists(res_path):
+        res_dir_name = os.path.dirname(res_path)
+        os.makedirs(res_dir_name, exist_ok=True)
+    chunks = split_document(raw_txt)
+    print(f"[索引] 找到 {len(chunks)} 个文档片段，正在调用 {EMBED_MODEL} 生成向量……")
+    vectors = embed_texts(chunks)
+    saved = {
+        "embedding_model": EMBED_MODEL,
+        "fingerprint": fingerprint,
+        "chunks": chunks,
+        "vectors": vectors.tolist(),
+    }
+    with open(res_path, mode="w", encoding="utf-8") as f:
+        f.write(
+            json.dumps(saved, ensure_ascii=False),
+        )
+    print(f"[索引] 已保存 {res_path}；向量维度 = {vectors.shape[1]}。")
+    return chunks, vectors
+if __name__ == "__main__":
+    build_index(text_path=TXT_PATH, res_path=RES_PATH, embed_model=EMBED_MODEL)
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <p>
+        运行之后，会生成一个json文件，里面存储了这个虚拟公司的一些信息
+    </p>
+
+    <h2 id="h2_use_kb" class="lh-sm">
+        使用知识库进行查询
+    </h2>
+
+    <div class="accordion">
+        <!-- ollama version的块 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="use_rag_with_idx_code_head">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#use_rag_with_idx_code" aria-expanded="false" aria-controls="use_rag_with_idx_code">
+                    问大模型一个知识库里面的信息
+                </button>
+            </h2>
+            <div id="use_rag_with_idx_code" class="accordion-collapse collapse" aria-labelledby="use_rag_with_idx_code_head">
+                <div class="accordion-body">
+                    <!-- 官方代码 -->
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-python">
+# -*- coding: utf-8 -*-
+
+import json
+import numpy as np
+import requests
+
+from openai import OpenAI
+
+TOP_K = 3  # 使用的相似的资料片段个数
+SHOW_CONTEXT = True  # 显示检索到的资料片段
+
+CHAT_MODEL = "qwen2.5:3b"
+INDEX_PATH = "knowledge/info.json"
+EMBED_MODEL = "bge-m3"
+OLLAMA_URL = "http://127.0.0.1:11434"  # 使用的是默认的。如果你自定义了，需要自己修改
+QUESTION = "澄屿星序科技有限公司的CTO是谁？出生日期是哪天？"  # 需要问的问题
+
+SYSTEM_PROMPT = (
+    "你是企业资料问答助手。回答事实问题时，只能依据本次对话明确提供的企业资料。"
+    "不能凭猜测、常识或虚构来补充这家公司的信息。"
+    "没有资料或资料不足以支持答案时，请回答‘根据现有资料无法确定’。"
+    "有资料时，回答简洁、准确，并在事实后标注相应资料编号，例如[1]。"
+)
+
+client = OpenAI(
+    base_url=f"{OLLAMA_URL}/v1",
+    api_key="ollama",
+    timeout=300.0
+)
+
+def load_index(idx_path: str):
+    with open(idx_path, mode="r", encoding="utf-8") as f:
+        saved = json.loads(f.read())
+        print("[索引] 已加载本地 index.json。")
+        return saved["chunks"], np.asarray(
+            saved["vectors"], dtype=np.float32
+        )
+
+def embed_texts(texts: list[str]) -> np.ndarray:
+    """Ollama 的 /api/embed 支持一次输入多个文本。"""
+    response = requests.post(
+        f"{OLLAMA_URL}/api/embed",
+        json={"model": EMBED_MODEL, "input": texts},
+        timeout=300,
+    )
+    response.raise_for_status()
+    result = response.json()
+    vectors = np.asarray(result["embeddings"], dtype=np.float32)
+    if vectors.ndim != 2 or vectors.shape[0] != len(texts):
+        raise RuntimeError("Embedding 接口返回的数据形状不正确")
+    return vectors
+
+def retrieve(question: str, chunks: list[str], vectors: np.ndarray, top_k: int):
+    """把问题向量化，使用余弦相似度找到最相关的 top-k 个片段。"""
+    # 问题也要使用同样地模型进行向量化
+    qvec = embed_texts([question])[0]
+    denom = np.linalg.norm(vectors, axis=1) * np.linalg.norm(qvec)
+    scores = (vectors @ qvec) / np.maximum(denom, 1e-12)
+    best_ids = np.argsort(-scores)[: min(top_k, len(chunks))]
+    return [(chunks[int(i)], float(scores[int(i)])) for i in best_ids]
+
+def generate_answer(question: str, evidence: list[tuple[str, float]] | None = None) -> str:
+    """有资料时注入 RAG 上下文；没有资料时直接问同一个大模型。"""
+    if evidence is None:
+        user_prompt = f"问题：{question}"
+    else:
+        context = "\n\n".join(
+            f"[{i}] {chunk}" for i, (chunk, _) in enumerate(evidence, start=1)
+        )
+        user_prompt = (
+            "下面是从本地企业知识库检索出来的资料片段。"
+            "请仅根据片段中明确写出的事实回答，找不到答案则明确说无法确定。\n\n"
+            f"资料片段：\n{context}\n\n问题：{question}"
+        )
+
+    reply = client.chat.completions.create(
+        model=CHAT_MODEL,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ],
+        temperature=0,
+    )
+    return reply.choices[0].message.content or "（模型返回了空内容）"
+
+def main():
+    # 加载之前创建的知识库
+    chunks, vectors = load_index(idx_path=INDEX_PATH)
+    # 检索相似文本
+    evidence = retrieve(
+        question=QUESTION, 
+        chunks=chunks,
+        vectors=vectors,
+        top_k=TOP_K
+    )
+
+    print("\n[检索结果]（相似度仅供排序，不代表正确概率）")
+    for i, (chunk, score) in enumerate(evidence, start=1):
+        section_name = next((x for x in chunk.splitlines() if x.startswith("## ")), "未知章节")
+        print(f"  [{i}] {section_name.removeprefix('## ')} | cosine={score:.4f}")
+        if SHOW_CONTEXT:
+            print("     " + chunk.replace("\n", "\n     "))
+    print("\n[Qwen 回答]")
+    print(generate_answer(QUESTION, evidence))
+
+if __name__ == "__main__":
+    main() 
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    <!-- ollama version的输出块 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header" id="use_rag_with_idx_output_head">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#use_rag_with_idx_output" aria-expanded="false" aria-controls="use_rag_with_idx_output">
+                    使用RAG作为知识库的输出
+                </button>
+            </h2>
+            <div id="use_rag_with_idx_output" class="accordion-collapse collapse" aria-labelledby="use_rag_with_idx_output_head">
+                <div class="accordion-body">
+                    <div class="position-relative border rounded p-3 bg-light">
+                        <button class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2 copy-btn"><i class="bi bi-copy"></i></button>
+                        <pre class="mb-0"><code class="language-text">
+[索引] 已加载本地 index.json。
+[检索结果]（相似度仅供排序，不代表正确概率）
+  [1] 人物档案：沈知砚 | cosine=0.7638
+     文档：澄屿星序科技有限公司
+     ## 人物档案：沈知砚
+     
+     姓名：沈知砚。
+     职位：联合创始人、首席执行官（CEO）。
+     出生日期：1987年2月19日。
+     教育背景：2009年毕业于“临舟理工大学”计算机科学专业。
+     职业经历：2010年至2016年在“极光折线研究院”担任算法工程师；2017年至2020年在“远山数据实验室”负责智能检索研究；2021年4月17日与叶初棠共同创立澄屿星序科技有限公司。
+     工作职责：公司战略、重点客户合作和经营管理。
+  [2] 人物档案：叶初棠 | cosine=0.7498
+     文档：澄屿星序科技有限公司
+     ## 人物档案：叶初棠
+     
+     姓名：叶初棠。
+     职位：联合创始人、首席技术官（CTO）。
+     出生日期：1990年9月8日。
+     教育背景：2012年毕业于“白榆大学”软件工程专业。
+     职业经历：2013年至2018年在“流光算法工作室”从事自然语言处理；2019年至2020年负责“青灯语义搜索项目”；2021年4月17日与沈知砚共同创办公司。
+     工作职责：技术架构、大模型应用和“星桥”知识检索平台研发。
+  [3] 公司概况 | cosine=0.7398
+     文档：澄屿星序科技有限公司
+     ## 公司概况
+     
+     澄屿星序科技有限公司成立于2021年4月17日，总部位于“临舟市”的星港区启明路18号。公司内部简称“星序科技”，英文代号为 CYXQ。创始人为沈知砚和叶初棠。公司主要从事企业知识检索、智能文档处理与内部流程自动化产品的研发。公司截至2026年10月的员工总数为86人。
+[Qwen 回答]
+[2] 文档中提到叶初棠是澄屿星序科技有限公司的联合创始人、首席技术官（CTO），出生日期是1990年9月8日。因此，CTO是叶初棠，出生日期是1990年9月8日。
+                        </code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+
+    <!-- icon的按钮 -->
+    <button type="button" class="btn btn-primary" id="liveToastBtn"><i class="bi bi-card-list"></i></button>
+    <div class="toast-container position-fixed bottom-0 end-0 p-3">
+    <div id="liveToast" class="toast" role="alert" aria-live="assertive" aria-atomic="true">
+        <div class="toast-header">
+        <!-- <img src="https://via.placeholder.com/20" class="rounded me-2" alt="..."> -->
+        <strong class="me-auto">contents</strong>
+        <!-- <small>11 mins ago</small> -->
+        <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
+        </div>
+        <div class="toast-body">
+            <nav id="navbar-example3" class="h-100 flex-column align-items-stretch pe-4 border-end">
+                <nav class="nav nav-pills flex-column">
+                    <a class="nav-link" href="#h1_title">使用RAG构建知识库并使用</a>
+                </nav>
+
+                <nav class="nav nav-pills flex-column">
+                    <a class="nav-link" href="#h1_rag_process">RAG的工作/使用流程</a>
+                    <nav class="nav nav-pills flex-column">
+                        <a class="nav-link ms-3 my-1" href="#h2_install_embedding_model">安装嵌入模型</a>
+                        <a class="nav-link ms-3 my-1" href="#h2_construct_kb">构建知识库</a>
+                        <a class="nav-link ms-3 my-1" href="#h2_use_kb">使用知识库进行查询</a>
+                    </nav>
+                </nav>
+            </nav>
+        </div>
+    </div>
+    </div>
+
+
+
+    <script>
+        const toastBtn = document.getElementById('liveToastBtn');
+        toastBtn.addEventListener('click', () => {
+            const toastEl = document.getElementById('liveToast');
+            const toast = new bootstrap.Toast(toastEl);
+            toast.show();
+        });
+
+        // 一键复制
+        document.querySelectorAll(".copy-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const code = btn.nextElementSibling.textContent;
+
+            navigator.clipboard.writeText(code).then(() => {
+            btn.innerHTML = '<i class="bi bi-check-lg"></i>';
+            btn.classList.replace("btn-outline-secondary", "btn-success");
+
+            setTimeout(() => {
+                btn.innerHTML = '<i class="bi bi-copy"></i>';
+                btn.classList.replace("btn-success", "btn-outline-secondary");
+            }, 1200);
+            });
+        });
+        });
+
+    </script>
+
+    <!-- icon图标，这个不知道为什么，放本地就报错 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <!-- <link rel="stylesheet" href="/static/css/bootstrap-icons.css" rel="stylesheet" crossorigin="anonymous"> -->
+    <script src="/static/js/bootstrap.bundle.5.2.3.min.js" crossorigin="anonymous"></script>
+    <link href="/static/css/bootstrap_5.2.3.min.css" rel="stylesheet" crossorigin="anonymous">
+    <script src="/static/js/popper.min.js" crossorigin="anonymous"></script>
+
+  </body>
+</html>

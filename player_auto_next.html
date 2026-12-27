@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>本地加密媒体播放器 - 自动续播版</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui,sans-serif;margin:12px;background:#f5f5f5;color:#222}header{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,input,select{font:inherit;padding:6px}main{display:flex;gap:12px;margin-top:12px;min-height:75vh}aside{width:280px;flex-shrink:0;border:1px solid #ccc;padding:8px;overflow:auto;max-height:85vh;background:white}aside input{width:100%}#list button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin:4px 0;background:white;border:1px solid #ddd;cursor:pointer}#list button.active{background:#dbeafe}section{flex:1;min-width:0}#stage{background:#111;min-height:260px;display:flex;align-items:center;justify-content:center;flex-direction:column;color:white}video,img{max-width:100%;max-height:78vh}video{width:100%}audio{width:95%}#status{overflow-wrap:anywhere;white-space:pre-wrap}dialog{max-width:95vw}dialog input{max-width:100%} [hidden]{display:none!important}@media(max-width:650px){main{flex-direction:column}aside{width:100%;max-height:35vh}}
+</style></head>
+<body><header><button id="openFile">打开文件</button><button id="openDir">打开文件夹</button><button id="lock">关闭媒体 / 清除密码</button><label>视频结束后：<select id="endMode"><option value="next" selected>播放下一个</option><option value="repeat">重播当前视频</option><option value="stop">停止</option></select></label><input id="file" type="file" accept=".enc" hidden><input id="dir" type="file" webkitdirectory multiple hidden></header>
+<main><aside id="sidebar" hidden><label for="password">文件夹密码</label><input id="password" type="password" autocomplete="off" placeholder="输入密码后点击文件"><p id="count"></p><div id="list"></div></aside><section><div id="status" role="status">请选择加密文件或文件夹。</div><progress id="progress" hidden max="1" value="0" style="width:100%"></progress><div id="stage">尚未打开媒体</div></section></main>
+<dialog id="prompt"><form method="dialog"><p id="promptName"></p><label>密码 <input id="singlePassword" type="password" required autocomplete="off"></label><p><button value="ok">解密播放</button> <button value="cancel" formnovalidate>取消</button></p></form></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let generation=0, objectURL=null, pendingFile=null, imageTimer=null;
+let folderFiles=[], currentIndex=-1;
+const mimeTypes={mp4:'video/mp4',m4v:'video/mp4',mov:'video/quicktime',webm:'video/webm',ogv:'video/ogg',mkv:'video/x-matroska',avi:'video/x-msvideo',mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',aac:'audio/aac',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',bmp:'image/bmp',avif:'image/avif',ico:'image/x-icon'};
+function clearMedia(){generation++;clearTimeout(imageTimer);imageTimer=null;for(const el of $('stage').querySelectorAll('video,audio')){el.pause();el.removeAttribute('src');el.load();} $('stage').replaceChildren();$('stage').textContent='尚未打开媒体';if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}$('progress').hidden=true;return generation;}
+function status(s){$('status').textContent=s;}
+async function decryptFile(file,password,onProgress=()=>{},cancelled=()=>false){
+ if(!globalThis.crypto?.subtle)throw Error('浏览器不支持当前本地页面的 Web Crypto，请使用桌面 Chrome 或 Edge。');
+ if(!password)throw Error('请输入密码。');
+ const header=new Uint8Array(await file.slice(0,48).arrayBuffer());
+ if(header.length!==48||new TextDecoder().decode(header.subarray(0,8))!=='MVAULT01')throw Error('不支持的加密文件格式。');
+ const view=new DataView(header.buffer),iterations=view.getUint32(8),chunkSize=view.getUint32(12),sizeBig=view.getBigUint64(16);
+ if(iterations<100000||iterations>2000000||chunkSize<1||chunkSize>64*1024*1024||sizeBig>BigInt(Number.MAX_SAFE_INTEGER))throw Error('无效文件头。');
+ const size=Number(sizeBig),count=Math.max(1,Math.ceil(size/chunkSize));
+ if(count>2**32||BigInt(file.size)!==48n+sizeBig+16n*BigInt(count))throw Error('文件长度错误，可能已损坏。');
+ const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:header.slice(24,40),iterations},material,{name:'AES-GCM',length:256},false,['decrypt']);
+ const nonce=new Uint8Array(12),aad=new Uint8Array(52);nonce.set(header.subarray(40,48));aad.set(header);const nv=new DataView(nonce.buffer),av=new DataView(aad.buffer);
+ const parts=[];
+ for(let i=0;i<count;i++){
+  if(cancelled())throw Error('已取消');
+  const length=Math.min(chunkSize,size-i*chunkSize),offset=48+i*(chunkSize+16);
+  nv.setUint32(8,i);av.setUint32(48,i);
+  const cipher=await file.slice(offset,offset+length+16).arrayBuffer();
+  let plain;try{plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:nonce,additionalData:aad,tagLength:128},key,cipher);}catch(e){throw Error('密码错误或文件损坏（分块 '+i+'）。');}
+  if(cancelled())throw Error('已取消');parts.push(plain);onProgress((i+1)/count);
+ }
+ return parts;
+}
+function playIndex(index){
+ if(index<0||index>=folderFiles.length)return;
+ currentIndex=index;
+ Array.from($('list').children).forEach((b,i)=>b.classList.toggle('active',i===index));
+ play(folderFiles[index],$('password').value,index);
+}
+function nextMedia(index,name){
+ if(index>=0 && index+1<folderFiles.length)playIndex(index+1);
+ else status(index>=0?'已播放到列表末尾：'+name:'播放结束：'+name);
+}
+async function play(file,password,index=-1){
+ const token=clearMedia(),cancelled=()=>token!==generation;
+ const name=file.name.replace(/\.enc$/i,''),ext=name.split('.').pop().toLowerCase(),mime=mimeTypes[ext];
+ if(!mime){status('不支持的媒体后缀：'+ext);return;}
+ if(!password){status('请输入密码，再点击文件。');return;}
+ status('正在解密：'+name);$('progress').value=0;$('progress').hidden=false;
+ try{
+  const parts=await decryptFile(file,password,p=>{if(!cancelled()){$('progress').value=p;status('正在解密：'+name+' ('+Math.round(p*100)+'%)');}},cancelled);
+  if(cancelled())return;
+  const blob=new Blob(parts,{type:mime});parts.length=0;objectURL=URL.createObjectURL(blob);
+  const el=document.createElement(mime.startsWith('image/')?'img':mime.startsWith('audio/')?'audio':'video');
+  if(el.tagName!=='IMG'){el.controls=true;el.playsInline=true;el.preload='auto';}else{el.alt=name;}
+  el.addEventListener('error',()=>{if(!cancelled()){clearTimeout(imageTimer);imageTimer=null;status('解密成功，但浏览器无法显示或播放此媒体：'+name+'。可能不支持其编码格式。');}});
+  if(el.tagName==='IMG'){
+   el.addEventListener('load',()=>{if(cancelled()||index<0||index+1>=folderFiles.length)return;status('已显示：'+name+'（5 秒后播放下一个）');imageTimer=setTimeout(()=>{if(!cancelled())nextMedia(index,name);},5000);},{once:true});
+  }else{
+   el.addEventListener('ended',()=>{
+    if(cancelled())return;
+    const mode=$('endMode').value;
+    if(mode==='repeat'){el.currentTime=0;el.play().catch(()=>{if(!cancelled())status('请点击播放按钮重播：'+name);});}
+    else if(mode==='next')nextMedia(index,name);
+    else status('播放结束：'+name);
+   });
+  }
+  $('stage').replaceChildren(el);el.src=objectURL;status('已解密：'+name);if(el.tagName!=='IMG')el.play().catch(()=>{if(!cancelled()&&!el.error)status('已解密：'+name+'（如未自动播放，请点击播放按钮）');});
+ }catch(e){if(!cancelled())status('无法打开：'+e.message);}finally{if(!cancelled())$('progress').hidden=true;}
+}
+$('openFile').onclick=()=>{$('file').value='';$('file').click();};
+$('openDir').onclick=()=>{$('dir').value='';$('dir').click();};
+$('file').onchange=()=>{const f=$('file').files[0];if(!f)return;clearMedia();$('sidebar').hidden=true;folderFiles=[];currentIndex=-1;$('list').replaceChildren();$('password').value='';pendingFile=f;$('promptName').textContent=f.name;$('singlePassword').value='';$('prompt').returnValue='';$('prompt').showModal();$('singlePassword').focus();};
+$('prompt').addEventListener('close',()=>{const f=pendingFile,p=$('singlePassword').value;pendingFile=null;$('singlePassword').value='';if($('prompt').returnValue==='ok'&&f)play(f,p);else status('已取消。');});
+$('dir').onchange=()=>{clearMedia();$('password').value='';$('sidebar').hidden=false;$('list').replaceChildren();const files=Array.from($('dir').files).filter(f=>/\.enc$/i.test(f.name)).sort((a,b)=>a.webkitRelativePath.localeCompare(b.webkitRelativePath,undefined,{numeric:true}));folderFiles=files;currentIndex=-1;$('count').textContent=files.length+' 个加密文件';for(const [index,f] of files.entries()){const b=document.createElement('button');b.textContent=(f.webkitRelativePath||f.name).replace(/\.enc$/i,'');b.onclick=()=>playIndex(index);$('list').append(b);}status(files.length?'输入左侧密码，然后点击文件。':'文件夹内没有 .enc 文件。');$('password').focus();};
+$('lock').onclick=()=>{clearMedia();currentIndex=-1;for(const b of $('list').children)b.classList.remove('active');$('password').value='';$('singlePassword').value='';status('已关闭媒体并清除密码。');};
+window.addEventListener('pagehide',()=>{clearMedia();$('password').value='';$('singlePassword').value='';});
+</script></body></html>
